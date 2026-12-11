@@ -11,7 +11,8 @@ import {
   Platform, 
   ScrollView,
   StatusBar,
-  Image
+  Image,
+  Modal,
 } from 'react-native';
 import AdminSidebar from '../../components/admin/AdminSidebar';
 import { useAdminStyles } from '@/styles/admin_styles/index.styles';
@@ -27,6 +28,7 @@ interface Product {
   price: number;
   description: string;
   image: string;
+  stock: number;
   isNew?: boolean;
 }
 
@@ -38,10 +40,13 @@ export default function ProductManagement() {
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
+  const [restockProduct, setRestockProduct] = useState<Product | null>(null);
+  const [restockAmount, setRestockAmount] = useState('10');
   const [form, setForm] = useState({ 
     name: '', 
     category: '', 
     price: '', 
+    stock: '0',
     description: '', 
     image: '', 
     isNew: false 
@@ -82,6 +87,7 @@ export default function ProductManagement() {
         name: form.name,
         category: form.category,
         price: Number(form.price),
+        ...(!editId ? { stock: Number(form.stock) } : {}),
         description: form.description,
         image_url: form.image, 
         isNew: form.isNew
@@ -99,7 +105,7 @@ export default function ProductManagement() {
       const data = await res.json();
       if (data.success || data.id) { 
         fetchProducts();
-        setForm({ name: '', category: '', price: '', description: '', image: '', isNew: false });
+        setForm({ name: '', category: '', price: '', stock: '0', description: '', image: '', isNew: false });
         setEditId(null);
         Alert.alert('Success', 'Inventory updated successfully!');
       }
@@ -115,12 +121,43 @@ export default function ProductManagement() {
       name: product.name,
       category: product.category,
       price: String(product.price),
+      stock: String(product.stock ?? 0),
       description: product.description,
       image: product.image,
       isNew: product.isNew ?? false
     });
     setEditId(product._id);
     if (isWeb) window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleRestock = async () => {
+    const quantity = Number(restockAmount);
+    if (!restockProduct || !Number.isInteger(quantity) || quantity <= 0) {
+      Alert.alert('Invalid quantity', 'Enter a positive whole number to restock.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const response = await apiFetch(`${API_URL}/shop/products/${restockProduct._id}/stock`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          'ngrok-skip-browser-warning': 'true',
+        },
+        body: JSON.stringify({ quantity }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        throw new Error(data.error || 'Restock failed');
+      }
+      setRestockProduct(null);
+      await fetchProducts();
+    } catch (error) {
+      Alert.alert('Restock failed', error instanceof Error ? error.message : 'Server connection failed');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleDelete = (id: string) => {
@@ -164,8 +201,9 @@ export default function ProductManagement() {
       <Text style={[localStyles.columnHeader, { flex: 1.5 }]}>PRODUCT</Text>
       <Text style={[localStyles.columnHeader, { flex: 1 }]}>CATEGORY</Text>
       <Text style={[localStyles.columnHeader, { flex: 0.8 }]}>PRICE</Text>
-      <Text style={[localStyles.columnHeader, { flex: 2 }]}>DESCRIPTION</Text>
-      <Text style={[localStyles.columnHeader, { flex: 1, textAlign: 'right' }]}>ACTIONS</Text>
+      <Text style={[localStyles.columnHeader, { flex: 0.9 }]}>STOCK</Text>
+      <Text style={[localStyles.columnHeader, { flex: 1.6 }]}>DESCRIPTION</Text>
+      <Text style={[localStyles.columnHeader, { flex: 1.5, textAlign: 'right' }]}>ACTIONS</Text>
     </View>
   );
 
@@ -221,6 +259,15 @@ export default function ProductManagement() {
                 keyboardType="numeric"
                 style={localStyles.input}
               />
+              {!editId && (
+                <TextInput
+                  placeholder="Initial Stock"
+                  value={form.stock}
+                  onChangeText={value => setForm(current => ({ ...current, stock: value.replace(/[^0-9]/g, '') }))}
+                  keyboardType="number-pad"
+                  style={localStyles.input}
+                />
+              )}
               <TextInput
                 placeholder="Description"
                 value={form.description}
@@ -232,7 +279,7 @@ export default function ProductManagement() {
                 {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.retryBtnText}>{editId ? 'Apply Changes' : 'Add to Inventory'}</Text>}
               </TouchableOpacity>
               {editId && (
-                <TouchableOpacity onPress={() => {setEditId(null); setForm({name:'', category:'', price:'', description:'', image:'', isNew:false})}}>
+                <TouchableOpacity onPress={() => {setEditId(null); setForm({name:'', category:'', price:'', stock:'0', description:'', image:'', isNew:false})}}>
                    <Text style={{textAlign: 'center', marginTop: 12, color: Palette.slate, fontFamily: Fonts.medium}}>Cancel Editing</Text>
                 </TouchableOpacity>
               )}
@@ -248,8 +295,11 @@ export default function ProductManagement() {
                 {products.length === 0 ? (
                   <Text style={styles.emptyText}>No items found.</Text>
                 ) : (
-                  products.map((item) => (
-                    <View key={item._id} style={localStyles.tableRow}>
+                  products.map((item) => {
+                    const stock = item.stock ?? 0;
+                    const stockLabel = stock === 0 ? 'Out of Stock' : stock <= 5 ? 'Low Stock' : 'In Stock';
+                    const stockStyle = stock === 0 ? localStyles.stockOut : stock <= 5 ? localStyles.stockLow : localStyles.stockAvailable;
+                    return <View key={item._id} style={localStyles.tableRow}>
                       <View style={{ flex: 1.5, flexDirection: 'row', alignItems: 'center' }}>
                          <View style={localStyles.tableImgPlaceholder}>
                             <Ionicons name="cube-outline" size={18} color={Palette.slate} />
@@ -261,9 +311,16 @@ export default function ProductManagement() {
 
                       <Text style={[localStyles.tableCellPrice, { flex: 0.8 }]}>₱{item.price}</Text>
 
-                      <Text style={[localStyles.tableCellText, { flex: 2 }]} numberOfLines={1}>{item.description}</Text>
+                      <View style={{ flex: 0.9 }}>
+                        <Text style={[localStyles.stockBadge, stockStyle]}>{stock} · {stockLabel}</Text>
+                      </View>
 
-                      <View style={[localStyles.tableCellActions, { flex: 1 }]}>
+                      <Text style={[localStyles.tableCellText, { flex: 1.6 }]} numberOfLines={1}>{item.description}</Text>
+
+                      <View style={[localStyles.tableCellActions, { flex: 1.5 }]}>
+                        <TouchableOpacity onPress={() => { setRestockProduct(item); setRestockAmount('10'); }} style={localStyles.iconBtn} accessibilityLabel={`Restock ${item.name}`}>
+                          <Ionicons name="add-circle-outline" size={18} color="#15803d" />
+                        </TouchableOpacity>
                         <TouchableOpacity onPress={() => handleEdit(item)} style={localStyles.iconBtn}>
                           <Ionicons name="pencil" size={18} color="#2196f3" />
                         </TouchableOpacity>
@@ -271,8 +328,8 @@ export default function ProductManagement() {
                           <Ionicons name="trash" size={18} color="#f44336" />
                         </TouchableOpacity>
                       </View>
-                    </View>
-                  ))
+                    </View>;
+                  })
                 )}
               </View>
             ) : (
@@ -281,8 +338,14 @@ export default function ProductManagement() {
                   <View style={styles.userInfo}>
                     <Text style={styles.userName}>{item.name}</Text>
                     <Text style={styles.userEmail}>{item.category} • ₱{item.price}</Text>
+                    <Text style={[localStyles.mobileStock, (item.stock ?? 0) <= 0 ? localStyles.mobileStockOut : (item.stock ?? 0) <= 5 ? localStyles.mobileStockLow : localStyles.mobileStockAvailable]}>
+                      {(item.stock ?? 0) <= 0 ? 'Out of Stock' : `Stock: ${item.stock}`}
+                    </Text>
                   </View>
                   <View style={styles.userActions}>
+                    <TouchableOpacity onPress={() => { setRestockProduct(item); setRestockAmount('10'); }} style={localStyles.editBtn}>
+                      <Text style={localStyles.editBtnText}>Restock</Text>
+                    </TouchableOpacity>
                     <TouchableOpacity onPress={() => handleEdit(item)} style={localStyles.editBtn}>
                       <Text style={localStyles.editBtnText}>Edit</Text>
                     </TouchableOpacity>
@@ -296,6 +359,30 @@ export default function ProductManagement() {
           </View>
         </ScrollView>
       </View>
+
+      <Modal visible={!!restockProduct} transparent animationType="fade" onRequestClose={() => setRestockProduct(null)}>
+        <View style={localStyles.modalOverlay}>
+          <View style={localStyles.modalContent}>
+            <Text style={localStyles.modalTitle}>Restock {restockProduct?.name}</Text>
+            <TextInput
+              value={restockAmount}
+              onChangeText={value => setRestockAmount(value.replace(/[^0-9]/g, ''))}
+              keyboardType="number-pad"
+              placeholder="Quantity to add"
+              style={localStyles.input}
+              autoFocus
+            />
+            <View style={localStyles.modalActions}>
+              <TouchableOpacity onPress={() => setRestockProduct(null)} style={[localStyles.editBtn, localStyles.modalAction]}>
+                <Text style={localStyles.editBtnText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={handleRestock} disabled={loading} style={[localStyles.restockBtn, localStyles.modalAction]}>
+                <Text style={localStyles.restockBtnText}>{loading ? 'Saving...' : 'Add Stock'}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -328,6 +415,21 @@ const localStyles = StyleSheet.create({
   tableCellText: { fontSize: 14, color: '#64748b', fontFamily: Fonts.medium },
   tableCellPrice: { fontSize: 14, color: '#059669', fontFamily: Fonts.bold },
   tableCellActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10 },
+  stockBadge: { alignSelf: 'flex-start', overflow: 'hidden', borderRadius: 6, paddingHorizontal: 8, paddingVertical: 5, fontSize: 11, fontFamily: Fonts.bold },
+  stockOut: { backgroundColor: '#fee2e2', color: '#b91c1c' },
+  stockLow: { backgroundColor: '#ffedd5', color: '#c2410c' },
+  stockAvailable: { backgroundColor: '#dcfce7', color: '#15803d' },
+  mobileStock: { marginTop: 5, fontFamily: Fonts.bold, fontSize: 12 },
+  mobileStockOut: { color: '#b91c1c' },
+  mobileStockLow: { color: '#c2410c' },
+  mobileStockAvailable: { color: '#15803d' },
+  restockBtn: { paddingHorizontal: 10, paddingVertical: 8, borderRadius: 6, backgroundColor: '#dcfce7', alignItems: 'center' },
+  restockBtnText: { color: '#15803d', fontFamily: Fonts.bold, fontSize: 12 },
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', alignItems: 'center', padding: 20 },
+  modalContent: { width: '100%', maxWidth: 420, backgroundColor: '#fff', borderRadius: 12, padding: 22 },
+  modalTitle: { fontSize: 18, fontFamily: Fonts.bold, color: Palette.deepObsidian, marginBottom: 16 },
+  modalActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10 },
+  modalAction: { minWidth: 100 },
   tableImgPlaceholder: { width: 32, height: 32, borderRadius: 6, backgroundColor: '#e2e8f0', alignItems: 'center', justifyContent: 'center' },
   iconBtn: { padding: 8, borderRadius: 6, backgroundColor: '#f8fafc' },
   formGrid: { width: '100%' },

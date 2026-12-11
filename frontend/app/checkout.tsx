@@ -75,6 +75,7 @@ export default function AddressInput() {
     const payload = {
       email: user.email,
       items: cart.map(item => ({
+        product_id: item.id,
         name: item.name,
         price: item.price,
         quantity: item.quantity,

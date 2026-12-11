@@ -15,7 +15,7 @@ app = Flask(__name__)
 CORS(app, resources={r"/*": {
     "origins": ["http://localhost:8081", "http://localhost:8082", "*"],
     "allow_headers": ["Content-Type", "Authorization", "X-Requested-With", "ngrok-skip-browser-warning", "X-User-Id", "Accept"],
-    "methods": ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    "methods": ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     "supports_credentials": True
 }})
 

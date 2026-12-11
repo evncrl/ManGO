@@ -7,6 +7,7 @@ export interface CartItem {
   name: string;
   price: number;
   quantity: number;
+  stock: number;
   image: any;
 }
 
@@ -56,13 +57,16 @@ export const CartProvider = ({ children }: { children: ReactNode }) => {
     setUserCarts(prev => {
       const currentCart = prev[user.id] || [];
       const existing = currentCart.find(p => p.id === item.id);
+      const availableStock = Number(item.stock ?? 0);
+      if (!Number.isInteger(availableStock) || availableStock <= 0) return prev;
       let updatedCart;
       if (existing) {
+        if (existing.quantity >= availableStock) return prev;
         updatedCart = currentCart.map(p =>
-          p.id === item.id ? { ...p, quantity: p.quantity + 1 } : p
+          p.id === item.id ? { ...p, stock: availableStock, quantity: p.quantity + 1 } : p
         );
       } else {
-        updatedCart = [...currentCart, { ...item, quantity: 1 }];
+        updatedCart = [...currentCart, { ...item, stock: availableStock, quantity: 1 }];
       }
       return {
         ...prev,
@@ -100,9 +104,10 @@ export const CartProvider = ({ children }: { children: ReactNode }) => {
   setUserCarts(prev => {
     const currentCart = prev[user.id] || [];
 
-    const updatedCart = currentCart.map(p =>
-      p.id === id ? { ...p, quantity } : p
-    );
+    const updatedCart = currentCart.map(p => {
+      if (p.id !== id || (quantity > p.quantity && quantity > Number(p.stock ?? 0))) return p;
+      return { ...p, quantity };
+    });
 
     return {
       ...prev,

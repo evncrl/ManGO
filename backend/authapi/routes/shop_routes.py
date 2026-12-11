@@ -41,6 +41,7 @@ def get_products():
         
         for p in products:
             p['_id'] = str(p['_id'])
+            p.setdefault('stock', 0)
             if 'image' in p:
                 p['image_url'] = p.pop('image')
 
@@ -53,10 +54,14 @@ def get_products():
     
 @shop_bp.route('/products', methods=['POST'])
 def add_product():
-    data = request.get_json()
+    data = request.get_json(silent=True) or {}
     required = ['name', 'category', 'price', 'description', 'image_url']
     if not all(k in data for k in required):
         return jsonify({'success': False, 'error': 'Missing fields'}), 400
+
+    stock = data.get('stock', 0)
+    if isinstance(stock, bool) or not isinstance(stock, int) or stock < 0:
+        return jsonify({'success': False, 'error': 'Stock must be a non-negative integer'}), 400
         
     products_col = get_products_collection()
     product = {
@@ -65,18 +70,66 @@ def add_product():
         'price': data['price'],
         'description': data['description'],
         'image': data['image_url'], 
-        'isNew': data.get('isNew', False)
+        'isNew': data.get('isNew', False),
+        'stock': stock,
     }
     result = products_col.insert_one(product)
     return jsonify({'success': True, 'id': str(result.inserted_id)})
 
 @shop_bp.route('/products/<product_id>', methods=['PUT'])
 def update_product(product_id):
-    data = request.get_json()
-    products_col = get_products_collection()
-    update_fields = {k: v for k, v in data.items() if k in ['name', 'category', 'price', 'description', 'image', 'isNew']}
-    result = products_col.update_one({'_id': ObjectId(product_id)}, {'$set': update_fields})
-    return jsonify({'success': result.modified_count > 0})
+    data = request.get_json(silent=True) or {}
+    update_fields = {
+        key: value for key, value in data.items()
+        if key in ['name', 'category', 'price', 'description', 'isNew']
+    }
+    if 'image_url' in data:
+        update_fields['image'] = data['image_url']
+    elif 'image' in data:
+        update_fields['image'] = data['image']
+    if 'stock' in data:
+        stock = data['stock']
+        if isinstance(stock, bool) or not isinstance(stock, int) or stock < 0:
+            return jsonify({'success': False, 'error': 'Stock must be a non-negative integer'}), 400
+        update_fields['stock'] = stock
+    if not update_fields:
+        return jsonify({'success': False, 'error': 'No valid product fields provided'}), 400
+
+    try:
+        result = get_products_collection().update_one(
+            {'_id': ObjectId(product_id)},
+            {'$set': update_fields}
+        )
+        if result.matched_count == 0:
+            return jsonify({'success': False, 'error': 'Product not found'}), 404
+        return jsonify({'success': True})
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+
+@shop_bp.route('/products/<product_id>/stock', methods=['PATCH', 'PUT', 'OPTIONS'])
+def restock_product(product_id):
+    if request.method == 'OPTIONS':
+        return '', 200
+
+    data = request.get_json(silent=True) or {}
+    quantity = data.get('quantity')
+    if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0:
+        return jsonify({'success': False, 'error': 'Restock quantity must be a positive integer'}), 400
+
+    try:
+        product_id_obj = ObjectId(product_id)
+        products_col = get_products_collection()
+        result = products_col.update_one(
+            {'_id': product_id_obj},
+            {'$inc': {'stock': quantity}}
+        )
+        if result.matched_count == 0:
+            return jsonify({'success': False, 'error': 'Product not found'}), 404
+
+        product = products_col.find_one({'_id': product_id_obj}, {'stock': 1})
+        return jsonify({'success': True, 'stock': product.get('stock', 0)}), 200
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
 
 @shop_bp.route('/products/<product_id>', methods=['DELETE'])
 def delete_product(product_id):

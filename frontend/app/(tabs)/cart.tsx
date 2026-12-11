@@ -51,6 +51,9 @@ export default function CartScreen() {
       <View style={styles.cardContent}>
         <Text style={styles.productName}>{item.name}</Text>
         <Text style={styles.productPrice}>₱{item.price} x {item.quantity}</Text>
+        <Text style={styles.stockText}>
+          {(item.stock ?? 0) <= 0 ? 'Out of Stock' : `${item.stock} available`}
+        </Text>
         <View style={styles.quantityRow}>
           <TouchableOpacity
             style={styles.quantityBtn}
@@ -63,8 +66,9 @@ export default function CartScreen() {
           <TouchableOpacity
             style={styles.quantityBtn}
             onPress={() => updateQuantity(item.id, item.quantity + 1)}
+            disabled={item.quantity >= (item.stock ?? 0)}
           >
-            <Text style={styles.quantityText}>+</Text>
+            <Text style={[styles.quantityText, item.quantity >= (item.stock ?? 0) && styles.quantityTextDisabled]}>+</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -85,7 +89,7 @@ export default function CartScreen() {
     setLoading(true);
     const payload = {
       email: user.email,
-      items: cart.map(item => ({ name: item.name, price: item.price, quantity: item.quantity })),
+      items: cart.map(item => ({ product_id: item.id, name: item.name, price: item.price, quantity: item.quantity })),
       total: total,
       address,
       phone,
@@ -150,9 +154,11 @@ export default function CartScreen() {
           <TouchableOpacity
             onPress={() => setShowAddressModal(true)}
             style={[styles.payButton, { backgroundColor: Palette.warmCopper }]} 
-            disabled={loading}
+            disabled={loading || cart.some(item => item.quantity > (item.stock ?? 0) || (item.stock ?? 0) <= 0)}
           >
-            <Text style={styles.payButtonText}>Pay Now</Text>
+            <Text style={styles.payButtonText}>
+              {cart.some(item => item.quantity > (item.stock ?? 0) || (item.stock ?? 0) <= 0) ? 'Adjust stock before checkout' : 'Pay Now'}
+            </Text>
           </TouchableOpacity>
         </View>
       )}
@@ -268,9 +274,11 @@ const styles = StyleSheet.create({
   cardContent: { flex: 1 },
   productName: { fontFamily: Fonts.semiBold, fontSize: 16, color: Palette.charcoal },
   productPrice: { fontFamily: Fonts.medium, fontSize: 14, color: Palette.body, marginTop: 4 },
+  stockText: { fontFamily: Fonts.semiBold, fontSize: 12, color: Palette.leaf, marginTop: 4 },
   quantityRow: { flexDirection: 'row', alignItems: 'center', marginTop: 8 },
   quantityBtn: { backgroundColor: Palette.warmCopper, width: 28, height: 28, borderRadius: 8, justifyContent: 'center', alignItems: 'center' },
   quantityText: { color: '#fff', fontFamily: Fonts.bold, fontSize: 18 },
+  quantityTextDisabled: { color: '#d1d5db' },
   quantityNumber: { color: Palette.charcoal, marginHorizontal: 12, fontFamily: Fonts.semiBold },
   footer: { position: 'absolute', bottom: 0, left: 0, right: 0, padding: 24, backgroundColor: Palette.surface, borderTopWidth: 1, borderTopColor: Palette.border },
   total: { fontFamily: Fonts.bold, fontSize: 22, marginBottom: 12, color: Palette.charcoal },

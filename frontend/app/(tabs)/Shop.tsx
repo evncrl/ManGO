@@ -39,6 +39,7 @@ type Product = {
     price: number;
     image: any;
     description: string;
+    stock: number;
     isNew?: boolean;
     avgRating?: number;
 };
@@ -54,7 +55,7 @@ export default function Shop() {
     const scrollY = useSharedValue(0);
     const { openAuthModal } = useAuthUI();
     const { user } = useUser();  
-    const { addToCart } = useCart();
+    const { addToCart, cart } = useCart();
 
     const scrollHandler = useAnimatedScrollHandler((event) => {
         scrollY.value = event.contentOffset.y;
@@ -76,6 +77,7 @@ export default function Shop() {
                     name: p.name,
                     category: p.category,
                     price: p.price,
+                    stock: Number.isInteger(p.stock) ? Math.max(0, p.stock) : 0,
                     image: p.image_url ? { uri: p.image_url } : require("../../assets/images/mango-bg.png"),
                     description: p.description,
                     isNew: p.isNew || false,
@@ -159,7 +161,10 @@ export default function Shop() {
 
                 <View style={shopStyles.section}>
                     <View style={shopStyles.grid}>
-                        {products.map((product, index) => (
+                        {products.map((product, index) => {
+                            const cartQuantity = cart.find(item => item.id === product.id)?.quantity ?? 0;
+                            const cannotAdd = product.stock <= 0 || cartQuantity >= product.stock;
+                            return (
                             <ScrollReveal key={product.id} scrollY={scrollY} style={shopStyles.card} index={index}>
                                 <TouchableOpacity onPress={() => openProductDetails(product)} activeOpacity={0.9}>
                                     <View style={shopStyles.imageContainer}>
@@ -176,6 +181,9 @@ export default function Shop() {
                                         {/* ✅ STAR RATING REMOVED FROM CARD */}
                                         
                                         <Text style={shopStyles.description} numberOfLines={2}>{product.description}</Text>
+                                        <Text style={shopStyles.description}>
+                                            {product.stock <= 0 ? 'Out of Stock' : `${product.stock} available`}
+                                        </Text>
                                         
                                         <View style={shopStyles.priceRow}>
                                             <View>
@@ -183,20 +191,28 @@ export default function Shop() {
                                                 <Text style={[shopStyles.price, { color: Palette.warmCopper }]}>₱{product.price.toLocaleString()}</Text>
                                             </View>
                                             <TouchableOpacity 
-                                                style={[shopStyles.buyButton, { backgroundColor: Palette.warmCopper }]}
+                                                style={[shopStyles.buyButton, { width: cannotAdd ? 108 : 44, backgroundColor: cannotAdd ? '#9ca3af' : Palette.warmCopper }]}
+                                                disabled={cannotAdd}
                                                 onPress={() => {
                                                     if (!user) { openAuthModal('login'); return; }
                                                     addToCart({ ...product, quantity: 1 });
                                                     alert('Added to Cart');
                                                 }}
                                             >
-                                                <Ionicons name="add" size={24} color="#fff" />
+                                                {product.stock <= 0 ? (
+                                                    <Text style={{ color: '#fff', fontSize: 11, fontFamily: Fonts.bold }}>Out of Stock</Text>
+                                                ) : cartQuantity >= product.stock ? (
+                                                    <Text style={{ color: '#fff', fontSize: 11, fontFamily: Fonts.bold }}>In Cart</Text>
+                                                ) : (
+                                                    <Ionicons name="add" size={24} color="#fff" />
+                                                )}
                                             </TouchableOpacity>
                                         </View>
                                     </View>
                                 </TouchableOpacity>
                             </ScrollReveal>
-                        ))}
+                            );
+                        })}
                     </View>
                 </View>
                 <Footer />
@@ -217,6 +233,9 @@ export default function Shop() {
                                 <Text style={modalStyles.modalName}>{selectedProduct?.name}</Text>
                                 <Text style={modalStyles.modalPrice}>₱{selectedProduct?.price.toLocaleString()}</Text>
                                 <Text style={modalStyles.modalDesc}>{selectedProduct?.description}</Text>
+                                <Text style={modalStyles.modalStock}>
+                                    {(selectedProduct?.stock ?? 0) <= 0 ? 'Out of Stock' : `${selectedProduct?.stock} available`}
+                                </Text>
                             </View>
 
                             <View style={modalStyles.reviewSection}>
@@ -272,6 +291,7 @@ const modalStyles = StyleSheet.create({
     modalName: { color: Palette.charcoal, fontFamily: Fonts.bold, fontSize: 20, marginTop: 4 },
     modalPrice: { color: Palette.warmCopper, fontFamily: Fonts.bold, fontSize: 16, marginTop: 4 },
     modalDesc: { color: Palette.body, fontFamily: Fonts.regular, fontSize: 13, marginTop: 10, lineHeight: 18 },
+    modalStock: { color: Palette.leaf, fontFamily: Fonts.bold, fontSize: 13, marginTop: 10 },
     reviewSection: { padding: 20 },
     reviewTitle: { color: Palette.charcoal, fontFamily: Fonts.bold, fontSize: 16, marginBottom: 12 },
     noReviewsContainer: { alignItems: 'center', paddingVertical: 15, gap: 8 },
