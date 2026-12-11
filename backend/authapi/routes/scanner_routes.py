@@ -86,6 +86,8 @@ def detect_mangoes():
         image_file = request.files['image']
         user_id = request.form.get('user_id') or request.headers.get('X-User-Id')
         save_to_history = request.form.get('save_to_history', 'true').lower() == 'true'
+        tree_id = request.form.get('tree_id', '')
+        batch_name = request.form.get('batch_name', '')
         
         if image_file.filename == '':
             return jsonify({"success": False, "error": "No file selected"}), 400
@@ -157,7 +159,9 @@ def detect_mangoes():
                         thumbnail_url=cloudinary_data.get("thumbnail_url"),
                         cloudinary_public_id=cloudinary_data.get("public_id"),
                         detection_result=result.get("detection", {}),
-                        analysis_result=analysis_for_db
+                        analysis_result=analysis_for_db,
+                        tree_id=tree_id,
+                        batch_name=batch_name
                     )
                     if scan_record:
                         result.update({

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, ScrollView, ActivityIndicator, TouchableOpacity, Image, Modal, StyleSheet, Platform } from 'react-native';
+import { View, Text, ScrollView, ActivityIndicator, TouchableOpacity, Image, Modal, StyleSheet } from 'react-native';
 import AdminSidebar from '@/components/admin/AdminSidebar';
 import { useAdminStyles } from '@/styles/admin_styles/index.styles';
 import { Fonts, Palette } from '@/constants/theme';
@@ -9,7 +9,7 @@ import { useResponsive } from '@/utils/platform';
 
 export default function ScansManage() {
     const styles = useAdminStyles();
-    const { isWeb, isSmallScreen } = useResponsive();
+    const { isSmallScreen } = useResponsive();
     const [scans, setScans] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
     const [selectedImg, setSelectedImg] = useState<string | null>(null);
@@ -83,13 +83,37 @@ export default function ScansManage() {
         };
     };
 
+    const exportGradeHealthyCount = scans.filter((item) => {
+        const disease = String(item.disease || '').trim().toLowerCase();
+        return disease === 'healthy' || getDynamicMetrics(item).label === 'Export Ready';
+    }).length;
+    const diseasedRejectedCount = scans.filter((item) => {
+        const disease = String(item.disease || '').trim().toLowerCase();
+        return (disease !== '' && disease !== 'healthy') ||
+            String(item.status || '').trim().toLowerCase() === 'rejected' ||
+            getDynamicMetrics(item).label === 'Rejected';
+    }).length;
+    const trackedTreesCount = new Set(
+        scans
+            .map((item) => String(item.tree_id || item.batch_name || '').trim().toLowerCase())
+            .filter((treeId) => treeId && treeId !== 'unassigned tree')
+    ).size;
+
+    const summaryCards = [
+        { label: 'Total Uploads', value: scans.length, icon: 'cloud-upload-outline', color: Palette.warmCopper, background: '#fff3e8' },
+        { label: 'Export-Grade / Healthy', value: exportGradeHealthyCount, icon: 'checkmark-circle-outline', color: '#15803d', background: '#dcfce7' },
+        { label: 'Diseased / Rejected', value: diseasedRejectedCount, icon: 'alert-circle-outline', color: '#b91c1c', background: '#fee2e2' },
+        { label: 'Tracked Trees', value: trackedTreesCount, icon: 'leaf-outline', color: '#0f766e', background: '#ccfbf1' },
+    ];
+
     const TableHeader = () => (
         <View style={localStyles.tableHeader}>
-            <Text style={[localStyles.headText, { flex: 2 }]}>USER</Text>
-            <Text style={[localStyles.headText, { flex: 1.5 }]}>VARIETY</Text>
-            <Text style={[localStyles.headText, { flex: 1.5 }]}>STATUS</Text>
-            <Text style={[localStyles.headText, { flex: 1 }]}>DETECTION CONF.</Text>
-            <Text style={[localStyles.headText, { flex: 1, textAlign: 'right' }]}>ACTION</Text>
+            <Text style={[localStyles.headText, { flex: 1.6 }]}>USER</Text>
+            <Text style={[localStyles.headText, { flex: 1.1 }]}>VARIETY</Text>
+            <Text style={[localStyles.headText, { flex: 1.5 }]}>TREE / BATCH</Text>
+            <Text style={[localStyles.headText, { flex: 1.3 }]}>STATUS</Text>
+            <Text style={[localStyles.headText, { flex: 1.1 }]}>DETECTION CONF.</Text>
+            <Text style={[localStyles.headText, { flex: 0.5, textAlign: 'right' }]}>ACTION</Text>
         </View>
     );
 
@@ -100,15 +124,34 @@ export default function ScansManage() {
             <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 30 }}>
                 <View style={styles.header}>
                     <Text style={styles.title}>Scan Records</Text>
-                    <Text style={{ fontFamily: Fonts.medium, color: Palette.slate }}>Detailed logs of all mango classifications.</Text>
+                    <Text style={{ fontFamily: Fonts.medium, color: Palette.slate }}>Trees, mango classifications, and mobile uploads.</Text>
+                </View>
+
+                <View style={[localStyles.summaryGrid, { gap: isSmallScreen ? 8 : 12 }]}>
+                    {summaryCards.map((card) => (
+                        <View key={card.label} style={localStyles.summaryCard}>
+                            <View style={[localStyles.summaryIcon, { backgroundColor: card.background }]}>
+                                <Ionicons name={card.icon as any} size={19} color={card.color} />
+                            </View>
+                            <Text style={localStyles.summaryValue}>{card.value}</Text>
+                            <Text style={localStyles.summaryLabel}>{card.label}</Text>
+                        </View>
+                    ))}
                 </View>
 
                 <View style={styles.card}>
-                    <TableHeader />
                     {loading ? (
                         <ActivityIndicator color={Palette.warmCopper} style={{ margin: 20 }} />
+                    ) : scans.length === 0 ? (
+                        <View style={localStyles.emptyState}>
+                            <Ionicons name="leaf-outline" size={34} color={Palette.mutedSage} />
+                            <Text style={localStyles.emptyTitle}>No mango scan records found yet.</Text>
+                            <Text style={localStyles.emptyDescription}>Uploads from the mobile app will appear here.</Text>
+                        </View>
                     ) : (
-                        scans.map((item) => {
+                        <>
+                        <TableHeader />
+                        {scans.map((item) => {
                             let humanConfidence = item.confidence;
 
                             if (humanConfidence > 100) {
@@ -119,13 +162,17 @@ export default function ScansManage() {
                             const dynamic = getDynamicMetrics(item);
                             return (
                                 <View key={item.id} style={localStyles.tableRow}>
-                                    <View style={{ flex: 2 }}>
+                                    <View style={{ flex: 1.6 }}>
                                         <Text style={localStyles.userName}>{item.username}</Text>
                                         <Text style={localStyles.dateText}>{new Date(item.createdAt).toLocaleDateString()}</Text>
                                     </View>
-                                    <Text style={[localStyles.cellText, { flex: 1.5 }]}>{item.variety}</Text>
+                                    <Text style={[localStyles.cellText, { flex: 1.1 }]}>{item.variety}</Text>
 
-                                    <View style={{ flex: 1.5 }}>
+                                    <Text style={[localStyles.cellText, { flex: 1.5 }]} numberOfLines={2}>
+                                        {item.tree_id || item.batch_name || 'Unassigned Tree'}
+                                    </Text>
+
+                                    <View style={{ flex: 1.3 }}>
                                         <View style={[localStyles.badge, { backgroundColor: dynamic.bg }]}>
                                             <Text style={[localStyles.badgeText, { color: dynamic.color }]}>
                                                 {dynamic.label}
@@ -137,7 +184,7 @@ export default function ScansManage() {
                                     <Text style={[
                                         localStyles.cellText,
                                         {
-                                            flex: 1,
+                                            flex: 1.1,
                                             color: humanConfidence >= 70 ? '#166534' : Palette.charcoalEspresso,
                                             fontFamily: Fonts.bold
                                         }
@@ -146,14 +193,15 @@ export default function ScansManage() {
                                     </Text>
 
                                     <TouchableOpacity
-                                        style={{ flex: 1, alignItems: 'flex-end' }}
+                                        style={{ flex: 0.5, alignItems: 'flex-end' }}
                                         onPress={() => setSelectedImg(item.image_url)}
                                     >
                                         <Ionicons name="image-outline" size={22} color={Palette.warmCopper} />
                                     </TouchableOpacity>
                                 </View>
                             );
-                        })
+                        })}
+                        </>
                     )}
                 </View>
             </ScrollView>
@@ -174,9 +222,17 @@ export default function ScansManage() {
 }
 
 const localStyles = StyleSheet.create({
+    summaryGrid: { flexDirection: 'row', flexWrap: 'wrap', marginBottom: 18 },
+    summaryCard: { flex: 1, minWidth: 150, backgroundColor: Palette.surface, borderRadius: 10, padding: 14, borderWidth: 1, borderColor: Palette.border },
+    summaryIcon: { width: 34, height: 34, borderRadius: 8, justifyContent: 'center', alignItems: 'center', marginBottom: 8 },
+    summaryValue: { fontSize: 22, fontFamily: Fonts.bold, color: Palette.deepObsidian },
+    summaryLabel: { fontSize: 11, fontFamily: Fonts.medium, color: Palette.slate, marginTop: 2 },
     tableHeader: { flexDirection: 'row', paddingBottom: 15, borderBottomWidth: 1, borderBottomColor: '#eee', paddingHorizontal: 10 },
     headText: { fontSize: 12, fontFamily: Fonts.bold, color: Palette.slate },
     tableRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 15, borderBottomWidth: 1, borderBottomColor: '#f8f9fa', paddingHorizontal: 10 },
+    emptyState: { alignItems: 'center', justifyContent: 'center', paddingVertical: 44, paddingHorizontal: 20 },
+    emptyTitle: { marginTop: 12, fontFamily: Fonts.bold, fontSize: 16, color: Palette.deepObsidian, textAlign: 'center' },
+    emptyDescription: { marginTop: 6, fontFamily: Fonts.regular, fontSize: 13, lineHeight: 19, color: Palette.slate, textAlign: 'center' },
     userName: { fontSize: 14, fontFamily: Fonts.bold, color: Palette.deepObsidian },
     dateText: { fontSize: 11, color: Palette.slate, marginTop: 2 },
     cellText: { fontSize: 13, fontFamily: Fonts.medium, color: Palette.charcoalEspresso },

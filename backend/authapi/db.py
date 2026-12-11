@@ -956,6 +956,8 @@ def get_all_scans_data():
                 "size": s.get("size_classification"),
                 "shape": s.get("shape_classification"),
                 "disease": s.get("disease_type"),
+                "tree_id": s.get("tree_id") or s.get("batch_name") or "Unassigned Tree",
+                "batch_name": s.get("batch_name") or s.get("tree_id") or "Unassigned Tree",
                 "image_url": s.get("image_url", ""),
                 "createdAt": s.get("created_at").isoformat() if s.get("created_at") else ""
             })
@@ -963,7 +965,7 @@ def get_all_scans_data():
     except Exception as e:
         return {"success": False, "error": str(e)}
     
-def save_scan(user_id, image_url, thumbnail_url, cloudinary_public_id, detection_result, analysis_result):
+def save_scan(user_id, image_url, thumbnail_url, cloudinary_public_id, detection_result, analysis_result, tree_id=None, batch_name=None):
     try:
         user_oid = ObjectId(user_id) if not isinstance(user_id, ObjectId) else user_id
         user = users_collection.find_one({"_id": user_oid})
@@ -984,6 +986,7 @@ def save_scan(user_id, image_url, thumbnail_url, cloudinary_public_id, detection
         shape_cls = shape_data.get("shape_class", "").lower()
         size_cls = size_data.get("size_class", "").lower()
         conf = analysis_result.get("primary_confidence", 0.5)
+        tree_tag = (tree_id or batch_name or "").strip() or "Unassigned Tree"
 
         # Calculate Average Confidence for scaling
         avg_f_conf = (color_data.get("confidence", 0.5) + shape_data.get("confidence", 0.5) + size_data.get("confidence", 0.5)) / 3
@@ -1020,6 +1023,8 @@ def save_scan(user_id, image_url, thumbnail_url, cloudinary_public_id, detection
             "size_classification": size_cls.capitalize(),
             "shape_classification": shape_cls.capitalize(),
             "disease_type": disease_name.capitalize(),
+            "tree_id": tree_tag,
+            "batch_name": tree_tag,
         }        
         
         result = scans_collection.insert_one(scan_data)

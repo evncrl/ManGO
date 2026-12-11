@@ -4,6 +4,7 @@ import {
   Text,
   TouchableOpacity,
   Image,
+  TextInput,
   Platform,
   ActivityIndicator,
   Animated,
@@ -36,6 +37,7 @@ export default function Scanner() {
   const [capturedImage, setCapturedImage] = useState<string | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analysisResult, setAnalysisResult] = useState<any>(null);
+  const [treeBatchName, setTreeBatchName] = useState('');
 
   // Animation for scan line
   const scanLineAnim = useRef(new Animated.Value(0)).current;
@@ -160,6 +162,7 @@ export default function Scanner() {
         formData.append('user_id', user.id);
         formData.append('save_to_history', 'true');
       }
+      formData.append('tree_id', treeBatchName.trim());
 
       // Send to backend with user ID header
       const headers: Record<string, string> = {
@@ -345,6 +348,15 @@ export default function Scanner() {
               <Text style={styles.instructionsSubtext}>
                 Ensure good lighting for best results
               </Text>
+              <TextInput
+                value={treeBatchName}
+                onChangeText={setTreeBatchName}
+                placeholder="Tree / batch (optional)"
+                placeholderTextColor="#64748b"
+                maxLength={80}
+                returnKeyType="done"
+                style={styles.treeBatchInput}
+              />
             </Reanimated.View>
           </View>
 

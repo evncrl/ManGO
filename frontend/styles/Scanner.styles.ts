@@ -599,6 +599,18 @@ export const useScannerStyles = () => {
       textAlign: 'center',
     },
 
+    treeBatchInput: {
+      width: isSmallScreen ? 240 : 280,
+      height: 42,
+      marginTop: SPACING.md,
+      paddingHorizontal: SPACING.md,
+      borderRadius: 8,
+      backgroundColor: 'rgba(255,255,255,0.96)',
+      color: COLORS.textDark,
+      fontFamily: Fonts.medium,
+      fontSize: 14,
+    },
+
   });
 
 };
