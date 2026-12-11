@@ -1,5 +1,4 @@
 import React, { useRef, useEffect, useState } from "react";
-import { Linking } from "react-native";
 import {
   View,
   Text,
@@ -103,17 +102,11 @@ const isExternalUrl = (value: unknown): value is string => {
 };
 
 const handleOpenArticle = async (url?: string) => {
+  if (Platform.OS !== 'web') return;
   if (!isExternalUrl(url)) return;
 
   try {
-    if (Platform.OS === 'web') {
-      window.open(url, '_blank', 'noopener,noreferrer');
-      return;
-    }
-
-    if (await Linking.canOpenURL(url)) {
-      await Linking.openURL(url);
-    }
+    window.open(url, '_blank', 'noopener,noreferrer');
   } catch (error) {
     console.error('Failed to open article URL:', error);
   }
@@ -458,6 +451,8 @@ function Landing({ }: any) {
   }));
 
   useEffect(() => {
+    if (Platform.OS !== 'web') return;
+
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 12000);
 
@@ -610,7 +605,7 @@ function Landing({ }: any) {
         scrollEventThrottle={16}
       >
         {/* DYNAMIC SECTIONS ENGINE */}
-        {SECTIONS.map((section) => (
+        {SECTIONS.filter((section) => section.id !== 'articles' || Platform.OS === 'web').map((section) => (
           <DynamicSection
             key={section.id}
             section={section}
