@@ -13,6 +13,7 @@ import {
   StatusBar,
   Image,
   Modal,
+  useWindowDimensions,
 } from 'react-native';
 import AdminSidebar from '../../components/admin/AdminSidebar';
 import { useAdminStyles } from '@/styles/admin_styles/index.styles';
@@ -35,6 +36,8 @@ interface Product {
 export default function ProductManagement() {
   const styles = useAdminStyles();
   const { isWeb, isSmallScreen } = useResponsive();
+  const { width } = useWindowDimensions();
+  const isWideForm = width >= 720;
   const [sidebarVisible, setSidebarVisible] = useState(false);
 
   const [products, setProducts] = useState<Product[]>([]);
@@ -42,6 +45,8 @@ export default function ProductManagement() {
   const [editId, setEditId] = useState<string | null>(null);
   const [restockProduct, setRestockProduct] = useState<Product | null>(null);
   const [restockAmount, setRestockAmount] = useState('10');
+  const [inventorySearch, setInventorySearch] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('All');
   const [form, setForm] = useState({ 
     name: '', 
     category: '', 
@@ -53,6 +58,7 @@ export default function ProductManagement() {
   });
 
   const categories = ["Jams", "Candy", "Chips", "Cookies", "Pickles", "Condiments", "Fresh fruits"];
+  const inventoryCategories = ['All', 'Jams', 'Candy', 'Chips', 'Cookies'];
 
   const fetchProducts = async () => {
     setLoading(true);
@@ -73,9 +79,44 @@ export default function ProductManagement() {
 
   useEffect(() => { fetchProducts(); }, []);
 
+  const visibleProducts = products.filter((product) => {
+    const matchesName = product.name.toLowerCase().includes(inventorySearch.trim().toLowerCase());
+    const matchesCategory = categoryFilter === 'All' || product.category === categoryFilter;
+    return matchesName && matchesCategory;
+  });
+  const lowOrOutOfStockCount = products.filter((product) => (product.stock ?? 0) <= 5).length;
+
+  const exportInventoryCsv = () => {
+    if (!isWeb || visibleProducts.length === 0) return;
+    const escapeCsv = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+    const rows = [
+      ['Product', 'Category', 'Price', 'Stock', 'Description'],
+      ...visibleProducts.map((product) => [
+        product.name,
+        product.category,
+        product.price,
+        product.stock ?? 0,
+        product.description,
+      ]),
+    ];
+    const csv = `\uFEFF${rows.map((row) => row.map(escapeCsv).join(',')).join('\r\n')}`;
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `mango-inventory-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
   const handleSubmit = async () => {
-    if (!form.name.trim() || !form.category) {
-      Alert.alert('Validation', 'Name and Category are required');
+    if (!form.name.trim() || !form.category || !form.price.trim() || (!editId && !form.stock.trim())) {
+      Alert.alert('Validation', 'Name, category, price, and initial stock are required.');
+      return;
+    }
+    if (!Number.isFinite(Number(form.price)) || Number(form.price) < 0 || (!editId && (!Number.isInteger(Number(form.stock)) || Number(form.stock) < 0))) {
+      Alert.alert('Validation', 'Enter a valid non-negative price and whole-number stock.');
       return;
     }
     setLoading(true);
@@ -240,41 +281,60 @@ export default function ProductManagement() {
           <View style={styles.card}>
             <Text style={styles.cardTitle}>{editId ? '📝 Edit Existing Item' : 'Add New Product Item'}</Text>
             <View style={localStyles.formGrid}>
-              <TextInput
-                placeholder="Product Name*"
-                value={form.name}
-                onChangeText={v => setForm(f => ({ ...f, name: v }))}
-                style={localStyles.input}
-              />
-              <View style={localStyles.pickerWrapper}>
-                <Picker selectedValue={form.category} onValueChange={(v) => setForm(f => ({ ...f, category: v }))} style={localStyles.picker}>
-                  <Picker.Item label="Select Category" value="" />
-                  {categories.map(cat => <Picker.Item key={cat} label={cat} value={cat} />)}
-                </Picker>
+              <View style={[localStyles.formRow, !isWideForm && localStyles.formColumn]}>
+                <View style={localStyles.formField}>
+                  <Text style={localStyles.fieldLabel}>Product Name*</Text>
+                  <TextInput
+                    placeholder="Enter product name"
+                    value={form.name}
+                    onChangeText={v => setForm(f => ({ ...f, name: v }))}
+                    style={localStyles.input}
+                  />
+                </View>
+                <View style={localStyles.formField}>
+                  <Text style={localStyles.fieldLabel}>Category*</Text>
+                  <View style={localStyles.pickerWrapper}>
+                    <Picker selectedValue={form.category} onValueChange={(v) => setForm(f => ({ ...f, category: v }))} style={localStyles.picker}>
+                      <Picker.Item label="Select category" value="" />
+                      {categories.map(cat => <Picker.Item key={cat} label={cat} value={cat} />)}
+                    </Picker>
+                  </View>
+                </View>
               </View>
-              <TextInput
-                placeholder="Price (₱)"
-                value={form.price}
-                onChangeText={v => setForm(f => ({ ...f, price: v }))}
-                keyboardType="numeric"
-                style={localStyles.input}
-              />
-              {!editId && (
+              <View style={[localStyles.formRow, !isWideForm && localStyles.formColumn]}>
+                <View style={[localStyles.formField, editId && localStyles.formFieldFull]}>
+                  <Text style={localStyles.fieldLabel}>Price (₱)*</Text>
+                  <TextInput
+                    placeholder="0.00"
+                    value={form.price}
+                    onChangeText={v => setForm(f => ({ ...f, price: v }))}
+                    keyboardType="decimal-pad"
+                    style={localStyles.input}
+                  />
+                </View>
+                {!editId && (
+                  <View style={localStyles.formField}>
+                    <Text style={localStyles.fieldLabel}>Initial Stock*</Text>
+                    <TextInput
+                      placeholder="Enter starting quantity"
+                      value={form.stock}
+                      onChangeText={value => setForm(current => ({ ...current, stock: value.replace(/[^0-9]/g, '') }))}
+                      keyboardType="number-pad"
+                      style={localStyles.input}
+                    />
+                  </View>
+                )}
+              </View>
+              <View style={localStyles.formFieldFull}>
+                <Text style={localStyles.fieldLabel}>Description</Text>
                 <TextInput
-                  placeholder="Initial Stock"
-                  value={form.stock}
-                  onChangeText={value => setForm(current => ({ ...current, stock: value.replace(/[^0-9]/g, '') }))}
-                  keyboardType="number-pad"
-                  style={localStyles.input}
+                  placeholder="Add product details"
+                  value={form.description}
+                  onChangeText={v => setForm(f => ({ ...f, description: v }))}
+                  style={[localStyles.input, { height: 60 }]}
+                  multiline
                 />
-              )}
-              <TextInput
-                placeholder="Description"
-                value={form.description}
-                onChangeText={v => setForm(f => ({ ...f, description: v }))}
-                style={[localStyles.input, { height: 60 }]}
-                multiline
-              />
+              </View>
               <TouchableOpacity onPress={handleSubmit} style={[styles.retryBtn, { width: '100%' }]} disabled={loading}>
                 {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.retryBtnText}>{editId ? 'Apply Changes' : 'Add to Inventory'}</Text>}
               </TouchableOpacity>
@@ -288,14 +348,72 @@ export default function ProductManagement() {
 
           <View style={[styles.card, { marginTop: 10 }]}>
             <Text style={styles.cardTitle}>Live Inventory Dashboard</Text>
+
+            <View style={localStyles.inventoryToolbar}>
+              <View style={localStyles.inventorySummary}>
+                <View style={localStyles.summaryBadge}>
+                  <Text style={localStyles.summaryCount}>{products.length}</Text>
+                  <Text style={localStyles.summaryLabel}>Total Products</Text>
+                </View>
+                <View style={localStyles.summaryBadge}>
+                  <Text style={[localStyles.summaryCount, { color: lowOrOutOfStockCount ? '#c2410c' : '#15803d' }]}>{lowOrOutOfStockCount}</Text>
+                  <Text style={localStyles.summaryLabel}>Low / Out of Stock</Text>
+                </View>
+              </View>
+              {isWeb && (
+                <TouchableOpacity style={localStyles.exportButton} onPress={exportInventoryCsv} disabled={visibleProducts.length === 0}>
+                  <Ionicons name="download-outline" size={17} color="#fff" />
+                  <Text style={localStyles.exportButtonText}>Export CSV</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+
+            <View style={[localStyles.inventoryControls, !isWideForm && localStyles.inventoryControlsStacked]}>
+              <View style={localStyles.searchBar}>
+                <Ionicons name="search-outline" size={17} color={Palette.slate} />
+                <TextInput
+                  value={inventorySearch}
+                  onChangeText={setInventorySearch}
+                  placeholder="Search product name"
+                  placeholderTextColor={Palette.slate}
+                  style={localStyles.searchInput}
+                  autoCapitalize="none"
+                />
+                {!!inventorySearch && (
+                  <TouchableOpacity onPress={() => setInventorySearch('')} accessibilityLabel="Clear product search">
+                    <Ionicons name="close-circle" size={17} color={Palette.slate} />
+                  </TouchableOpacity>
+                )}
+              </View>
+              <View style={localStyles.categoryPills}>
+                {inventoryCategories.map(category => {
+                  const selected = categoryFilter === category;
+                  return (
+                    <TouchableOpacity
+                      key={category}
+                      onPress={() => setCategoryFilter(category)}
+                      style={[localStyles.categoryPill, selected && localStyles.categoryPillSelected]}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected }}
+                    >
+                      <Text style={[localStyles.categoryPillText, selected && localStyles.categoryPillTextSelected]}>{category}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </View>
             
             {!isSmallScreen && isWeb ? (
               <View style={localStyles.tableContainer}>
-                <TableHeader />
-                {products.length === 0 ? (
-                  <Text style={styles.emptyText}>No items found.</Text>
+                {visibleProducts.length === 0 ? (
+                  <View style={localStyles.emptyInventory}>
+                    <Ionicons name="cube-outline" size={30} color={Palette.mutedSage} />
+                    <Text style={localStyles.emptyInventoryText}>No products match these filters.</Text>
+                  </View>
                 ) : (
-                  products.map((item) => {
+                  <>
+                  <TableHeader />
+                  {visibleProducts.map((item) => {
                     const stock = item.stock ?? 0;
                     const stockLabel = stock === 0 ? 'Out of Stock' : stock <= 5 ? 'Low Stock' : 'In Stock';
                     const stockStyle = stock === 0 ? localStyles.stockOut : stock <= 5 ? localStyles.stockLow : localStyles.stockAvailable;
@@ -329,11 +447,17 @@ export default function ProductManagement() {
                         </TouchableOpacity>
                       </View>
                     </View>;
-                  })
+                  })}
+                  </>
                 )}
               </View>
             ) : (
-              products.map((item) => (
+              visibleProducts.length === 0 ? (
+                <View style={localStyles.emptyInventory}>
+                  <Ionicons name="cube-outline" size={30} color={Palette.mutedSage} />
+                  <Text style={localStyles.emptyInventoryText}>No products match these filters.</Text>
+                </View>
+              ) : visibleProducts.map((item) => (
                 <View key={item._id} style={styles.userRow}>
                   <View style={styles.userInfo}>
                     <Text style={styles.userName}>{item.name}</Text>
@@ -433,6 +557,11 @@ const localStyles = StyleSheet.create({
   tableImgPlaceholder: { width: 32, height: 32, borderRadius: 6, backgroundColor: '#e2e8f0', alignItems: 'center', justifyContent: 'center' },
   iconBtn: { padding: 8, borderRadius: 6, backgroundColor: '#f8fafc' },
   formGrid: { width: '100%' },
+  formRow: { flexDirection: 'row', gap: 16 },
+  formColumn: { flexDirection: 'column', gap: 0 },
+  formField: { flex: 1, minWidth: 0 },
+  formFieldFull: { width: '100%' },
+  fieldLabel: { fontSize: 12, fontFamily: Fonts.semiBold, color: Palette.body, marginBottom: 6 },
   input: {
     backgroundColor: '#f8f9fa',
     borderWidth: 1,
@@ -442,6 +571,24 @@ const localStyles = StyleSheet.create({
     marginBottom: 12,
     fontFamily: Fonts.medium,
   },
+  inventoryToolbar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, marginTop: 14, marginBottom: 12 },
+  inventorySummary: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
+  summaryBadge: { flexDirection: 'row', alignItems: 'baseline', gap: 6, backgroundColor: '#fffaf4', borderWidth: 1, borderColor: '#eee4d8', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 7 },
+  summaryCount: { fontSize: 14, fontFamily: Fonts.bold, color: Palette.deepObsidian },
+  summaryLabel: { fontSize: 10, fontFamily: Fonts.medium, color: Palette.slate },
+  exportButton: { flexDirection: 'row', alignItems: 'center', gap: 7, backgroundColor: Palette.warmCopper, paddingHorizontal: 13, paddingVertical: 9, borderRadius: 8 },
+  exportButtonText: { color: '#fff', fontFamily: Fonts.bold, fontSize: 12 },
+  inventoryControls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, marginBottom: 8 },
+  inventoryControlsStacked: { flexDirection: 'column', alignItems: 'stretch' },
+  searchBar: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40, flex: 1, minWidth: 190, borderWidth: 1, borderColor: '#e8e1d8', borderRadius: 8, backgroundColor: '#fff', paddingHorizontal: 10 },
+  searchInput: { flex: 1, minWidth: 0, paddingVertical: 8, fontFamily: Fonts.medium, fontSize: 13, color: Palette.deepObsidian, outlineStyle: 'none' as any },
+  categoryPills: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
+  categoryPill: { alignSelf: 'flex-start', borderWidth: 1, borderColor: '#e8e1d8', backgroundColor: '#fff', borderRadius: 16, paddingHorizontal: 10, paddingVertical: 6 },
+  categoryPillSelected: { backgroundColor: Palette.warmCopper, borderColor: Palette.warmCopper },
+  categoryPillText: { fontSize: 11, fontFamily: Fonts.semiBold, color: Palette.body },
+  categoryPillTextSelected: { color: '#fff' },
+  emptyInventory: { minHeight: 150, alignItems: 'center', justifyContent: 'center', padding: 24 },
+  emptyInventoryText: { marginTop: 8, fontFamily: Fonts.medium, fontSize: 13, color: Palette.slate, textAlign: 'center' },
   pickerWrapper: {
     backgroundColor: '#f8f9fa',
     borderWidth: 1,
