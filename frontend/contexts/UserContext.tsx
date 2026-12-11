@@ -14,6 +14,7 @@ interface User {
 interface UserContextType {
   user: User | null;
   loading: boolean;
+  isHydrated: boolean;
   hasNewForumPosts: boolean;
   setHasNewForumPosts: (val: boolean) => void;
   refreshUser: () => Promise<void>;
@@ -27,8 +28,12 @@ interface UserProviderProps {
 }
 
 export function UserProvider({ children }: UserProviderProps) {
-  const [user, setUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [authState, setAuthState] = useState({
+    user: null as User | null,
+    loading: true,
+    isHydrated: false,
+  });
+  const { user, loading, isHydrated } = authState;
   const [hasNewForumPosts, setHasNewForumPosts] = useState(false);
 
   const checkForNewPosts = async () => {
@@ -62,9 +67,13 @@ export function UserProvider({ children }: UserProviderProps) {
   }, []);
 
   const loadUser = async () => {
+    let storedUser: User | null = null;
+    let storageReadSucceeded = false;
+
     try {
       const keys = ['user_id', 'name', 'email', 'photoProfile', 'photoPublicId', 'user_role'];
       const stores = await AsyncStorage.multiGet(keys);
+      storageReadSucceeded = true;
       
       // Convert array of pairs to an object
       const data: any = {};
@@ -73,24 +82,28 @@ export function UserProvider({ children }: UserProviderProps) {
       });
 
       if (data.user_id) {
-        setUser({
+        storedUser = {
           id: data.user_id,
           name: data.name || '',
           email: data.email || '',
           photoProfile: data.photoProfile || '',
           photoPublicId: data.photoPublicId || '',
           role: data.user_role || 'user',
-        });
+        };
       }
     } catch (error) {
       console.error('Error loading user data:', error);
     } finally {
-      setLoading(false);
+      setAuthState((current) => ({
+        user: storageReadSucceeded ? storedUser : current.user,
+        loading: false,
+        isHydrated: true,
+      }));
     }
   };
 
   const refreshUser = async () => {
-    setLoading(true);
+    setAuthState((current) => ({ ...current, loading: true }));
     await loadUser();
   };
 
@@ -106,7 +119,7 @@ export function UserProvider({ children }: UserProviderProps) {
         'photoPublicId',
         'user_role'
       ]);
-      setUser(null);
+      setAuthState({ user: null, loading: false, isHydrated: true });
       console.log('[UserContext] Logout complete, state reset.');
     } catch (error) {
       console.error('[UserContext] Logout error:', error);
@@ -122,6 +135,7 @@ export function UserProvider({ children }: UserProviderProps) {
       value={{
         user,
         loading,
+        isHydrated,
         hasNewForumPosts, 
         setHasNewForumPosts,
         refreshUser,

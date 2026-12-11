@@ -47,7 +47,7 @@ export default function ProductManagement() {
     isNew: false 
   });
 
-  const categories = ["Jams", "Candy", "Chips", "Cookies"];
+  const categories = ["Jams", "Candy", "Chips", "Cookies", "Pickles", "Condiments", "Fresh fruits"];
 
   const fetchProducts = async () => {
     setLoading(true);

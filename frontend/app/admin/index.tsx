@@ -123,7 +123,7 @@ interface User {
 
 export default function Admin() {
   const styles = useAdminStyles();
-  const { user, loading: userLoading, refreshUser, logout } = useUser();
+  const { user, logout } = useUser();
 
   const [sidebarVisible, setSidebarVisible] = useState(false);
   const { isWeb, isSmallScreen } = useResponsive();
@@ -137,23 +137,6 @@ export default function Admin() {
   const [deactivateReason, setDeactivateReason] = useState('');
   const [userToDeactivate, setUserToDeactivate] = useState<User | null>(null);
   const [deactivating, setDeactivating] = useState(false);
-
-  useEffect(() => {
-    if (!userLoading && (!user || user.role !== 'admin')) {
-      // Not admin, redirect to home
-      router.replace('/');
-    }
-  }, [user, userLoading]);
-
-  if (userLoading || !user) {
-    return (
-      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: Palette.linenWhite }}>
-        <ActivityIndicator size="large" color={Palette.warmCopper} />
-        <Text style={{ marginTop: 12, fontFamily: Fonts.medium, color: Palette.slate }}>Checking admin access...</Text>
-      </View>
-    );
-  }
-
 
   // Fetch backend status
   const fetchStatus = () => {

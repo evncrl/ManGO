@@ -26,6 +26,7 @@ import Footer from '@/components/Footer';
 import { useUser } from '@/contexts/UserContext';
 import MangoHeatmap from '@/components/MangoHeatmap';
 import { API_URL, apiFetch } from '@/config/appconf';
+import { useRouter } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useAuthUI } from '@/contexts/AuthUIContext';
 import { Ionicons } from '@expo/vector-icons';
@@ -257,6 +258,7 @@ const HeroItem = ({ item, scrollY, width, floatStyle }: any) => {
 
 const DynamicSection = ({ section, scrollY, width, plotlyLoaded, setPlotlyLoaded, user, openAuthModal }: any) => {
   const styles = useLandingStyles();
+  const router = useRouter();
 
   return (
     <View style={section.style || (styles as any)[section.styleName]}>
@@ -321,6 +323,16 @@ const DynamicSection = ({ section, scrollY, width, plotlyLoaded, setPlotlyLoaded
               >
                 <Text style={[styles.buttonText, styles.primaryButtonText]}>
                   Get Started
+                </Text>
+              </TouchableOpacity>
+            )}
+            {user?.role === 'admin' && (
+              <TouchableOpacity
+                style={[styles.button, styles.primaryButton]}
+                onPress={() => router.push('/admin')}
+              >
+                <Text style={[styles.buttonText, styles.primaryButtonText]}>
+                  Admin Panel
                 </Text>
               </TouchableOpacity>
             )}
