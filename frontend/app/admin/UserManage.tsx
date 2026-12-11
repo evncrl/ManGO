@@ -8,6 +8,7 @@ import {
     ScrollView,
     Modal,
     TextInput,
+    Platform,
     StyleSheet as RNStyleSheet,
 } from 'react-native';
 import { useUser } from '@/contexts/UserContext';
@@ -37,8 +38,23 @@ interface User {
     name: string;
     email: string;
     role: string;
-    isActive: boolean;
+    isActive?: boolean;
+    is_active?: boolean;
+    isDeactivated?: boolean;
+    is_deactivated?: boolean;
+    deactivated?: boolean;
+    status?: string;
 }
+
+const isDeactivatedUser = (user: User) => {
+    const status = String(user.status || '').trim().toLowerCase();
+    return user.isActive === false ||
+        user.is_active === false ||
+        user.isDeactivated === true ||
+        user.is_deactivated === true ||
+        user.deactivated === true ||
+        ['deactivated', 'inactive', 'disabled'].includes(status);
+};
 
 export default function UserManage() {
     const styles = useAdminStyles();
@@ -50,6 +66,8 @@ export default function UserManage() {
     const [users, setUsers] = useState<User[]>([]);
     const [loading, setLoading] = useState(true);
     const [showDeactivated, setShowDeactivated] = useState(false);
+    const [searchQuery, setSearchQuery] = useState('');
+    const [roleFilter, setRoleFilter] = useState<'All' | 'Users' | 'Admins'>('All');
     const [deactivateModalVisible, setDeactivateModalVisible] = useState(false);
     
     // Default to the first reason in the list
@@ -108,6 +126,27 @@ export default function UserManage() {
                 console.error('Update Role Error:', err);
                 Alert.alert('Error', 'Failed to update role.');
             });
+    };
+
+    const requestConfirmation = (title: string, message: string, onConfirm: () => void) => {
+        if (Platform.OS === 'web') {
+            if (window.confirm(`${title}\n\n${message}`)) onConfirm();
+            return;
+        }
+
+        Alert.alert(title, message, [
+            { text: 'Keep Current', style: 'cancel' },
+            { text: 'Confirm', style: 'destructive', onPress: onConfirm },
+        ]);
+    };
+
+    const confirmRoleChange = (managedUser: User, newRole: string) => {
+        if (newRole === managedUser.role) return;
+        requestConfirmation(
+            'Change user role?',
+            `Change ${managedUser.name || managedUser.email} to ${newRole === 'admin' ? 'Admin' : 'User'}?`,
+            () => updateUserRole(managedUser._id, newRole)
+        );
     };
 
     // Deactivate Logic
@@ -183,9 +222,41 @@ export default function UserManage() {
             });
     };
 
+    const confirmReactivate = (managedUser: User) => {
+        requestConfirmation(
+            'Reactivate user?',
+            `Restore access for ${managedUser.name || managedUser.email}?`,
+            () => reactivateUser(managedUser._id)
+        );
+    };
+
+    const isCurrentAdminRow = (managedUser: User) => {
+        const currentEmail = currentUser?.email?.trim().toLowerCase();
+        const managedEmail = managedUser.email?.trim().toLowerCase();
+        const currentId = currentUser?.id ? String(currentUser.id) : '';
+        const managedIds = [managedUser._id, managedUser.id].filter(Boolean).map(String);
+        return Boolean(
+            (currentEmail && managedEmail && currentEmail === managedEmail) ||
+            (currentId && managedIds.includes(currentId))
+        );
+    };
+
     useEffect(() => {
         fetchUsers();
     }, []);
+
+    const activeUsers = users.filter((managedUser) => !isDeactivatedUser(managedUser));
+    const deactivatedUsers = users.filter(isDeactivatedUser);
+    const adminCount = users.filter((managedUser) => String(managedUser.role).toLowerCase() === 'admin').length;
+    const visibleUsers = users.filter((managedUser) => {
+        if (showDeactivated !== isDeactivatedUser(managedUser)) return false;
+        if (roleFilter === 'Admins' && String(managedUser.role).toLowerCase() !== 'admin') return false;
+        if (roleFilter === 'Users' && String(managedUser.role).toLowerCase() === 'admin') return false;
+        const searchText = searchQuery.trim().toLowerCase();
+        return !searchText ||
+            String(managedUser.name || '').toLowerCase().includes(searchText) ||
+            String(managedUser.email || '').toLowerCase().includes(searchText);
+    });
 
     if (loading && users.length === 0) {
         return (
@@ -230,52 +301,118 @@ export default function UserManage() {
                         <Text style={styles.title}>Manage Users</Text>
                     </View>
 
+                    <View style={localStyles.summaryRow}>
+                        <View style={localStyles.summaryBadge}>
+                            <Text style={localStyles.summaryCount}>{activeUsers.length}</Text>
+                            <Text style={localStyles.summaryLabel}>Active Users</Text>
+                        </View>
+                        <View style={localStyles.summaryBadge}>
+                            <Text style={localStyles.summaryCount}>{adminCount}</Text>
+                            <Text style={localStyles.summaryLabel}>Admins</Text>
+                        </View>
+                    </View>
+
                     <View style={[styles.card, { marginBottom: 40 }]}>
-                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <View style={localStyles.directoryHeader}>
                             <Text style={styles.cardTitle}>User Directory</Text>
+                        </View>
+
+                        <View style={localStyles.searchField}>
+                            <Ionicons name="search-outline" size={18} color={Palette.slate} />
+                            <TextInput
+                                value={searchQuery}
+                                onChangeText={setSearchQuery}
+                                placeholder="Search username or email"
+                                placeholderTextColor={Palette.slate}
+                                style={localStyles.searchInput}
+                                autoCapitalize="none"
+                                returnKeyType="search"
+                            />
+                            {!!searchQuery && (
+                                <TouchableOpacity onPress={() => setSearchQuery('')} accessibilityLabel="Clear user search">
+                                    <Ionicons name="close-circle" size={18} color={Palette.slate} />
+                                </TouchableOpacity>
+                            )}
+                        </View>
+
+                        <View style={localStyles.filterToolbar}>
+                            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={localStyles.filterPills}>
+                                {(['All', 'Users', 'Admins'] as const).map((filter) => {
+                                    const selected = roleFilter === filter;
+                                    return (
+                                        <TouchableOpacity
+                                            key={filter}
+                                            onPress={() => setRoleFilter(filter)}
+                                            style={[localStyles.filterPill, selected && localStyles.filterPillSelected]}
+                                            accessibilityRole="button"
+                                            accessibilityState={{ selected }}
+                                        >
+                                            <Text style={[localStyles.filterText, selected && localStyles.filterTextSelected]}>{filter}</Text>
+                                        </TouchableOpacity>
+                                    );
+                                })}
+                            </ScrollView>
                             <TouchableOpacity
-                                style={[styles.retryBtn, { alignSelf: 'flex-start' }]}
-                                onPress={() => setShowDeactivated((prev) => !prev)}
+                                style={[localStyles.deactivatedToggle, showDeactivated && localStyles.deactivatedToggleActive]}
+                                onPress={() => setShowDeactivated((previous) => !previous)}
+                                accessibilityRole="switch"
+                                accessibilityState={{ checked: showDeactivated }}
                             >
-                                <Text style={styles.retryBtnText}>
-                                    {showDeactivated ? 'Hide Deactivated' : 'Show Deactivated'}
+                                <Ionicons name={showDeactivated ? 'eye-outline' : 'eye-off-outline'} size={16} color={showDeactivated ? Palette.warmCopper : Palette.slate} />
+                                <Text style={[localStyles.deactivatedText, showDeactivated && { color: Palette.warmCopper }]}>
+                                    {showDeactivated ? 'Showing Deactivated' : 'Show Deactivated'}
                                 </Text>
                             </TouchableOpacity>
                         </View>
 
-                        {(showDeactivated ? users : users.filter((u) => u.isActive !== false)).length === 0 ? (
-                            <Text style={styles.emptyText}>No users found.</Text>
+                        {visibleUsers.length === 0 ? (
+                            <View style={localStyles.emptyDirectory}>
+                                <Ionicons name="people-outline" size={34} color={Palette.mutedSage} />
+                                <Text style={localStyles.emptyTitle}>
+                                    {showDeactivated && deactivatedUsers.length === 0
+                                        ? 'No deactivated users found.'
+                                        : 'No users match these filters.'}
+                                </Text>
+                                <Text style={localStyles.emptyDescription}>Try another search or role filter.</Text>
+                            </View>
                         ) : (
-                            (showDeactivated ? users : users.filter((u) => u.isActive !== false)).map((user) => (
-                                <View key={user._id} style={styles.userRow}>
+                            visibleUsers.map((managedUser) => {
+                                const isSelf = isCurrentAdminRow(managedUser);
+                                const isActive = !isDeactivatedUser(managedUser);
+                                return <View key={managedUser._id} style={styles.userRow}>
                                     <View style={styles.userInfo}>
-                                        <Text style={styles.userName}>{user.name}</Text>
-                                        <Text style={styles.userEmail}>{user.email}</Text>
+                                        <View style={localStyles.nameRow}>
+                                            <Text style={styles.userName}>{managedUser.name}</Text>
+                                            {isSelf && <Text style={localStyles.youBadge}>YOU</Text>}
+                                        </View>
+                                        <Text style={styles.userEmail}>{managedUser.email}</Text>
                                         <View style={{flexDirection: 'row', marginTop: 4}}>
                                             <View style={{
-                                                backgroundColor: user.isActive ? '#dcfce7' : '#fee2e2',
+                                                backgroundColor: isActive ? '#dcfce7' : '#fee2e2',
                                                 paddingHorizontal: 8,
                                                 paddingVertical: 2,
                                                 borderRadius: 4
                                             }}>
-                                                <Text style={{fontSize: 10, color: user.isActive ? '#166534' : '#991b1b', fontFamily: Fonts.bold}}>
-                                                    {user.isActive ? 'ACTIVE' : 'DEACTIVATED'}
+                                                <Text style={{fontSize: 10, color: isActive ? '#166534' : '#991b1b', fontFamily: Fonts.bold}}>
+                                                    {isActive ? 'ACTIVE' : 'DEACTIVATED'}
                                                 </Text>
                                             </View>
                                         </View>
                                     </View>
                                     <View style={styles.userActions}>
-                                        <View style={styles.pickerWrapper}>
+                                        <View style={[styles.pickerWrapper, isSelf && localStyles.disabledControl]}>
                                             <Picker
-                                                selectedValue={user.role}
+                                                selectedValue={managedUser.role}
+                                                enabled={!isSelf}
                                                 onValueChange={(itemValue) => {
+                                                    if (isSelf) return;
                                                     if (itemValue === 'deactivate') {
-                                                        openDeactivateModal(user);
+                                                        openDeactivateModal(managedUser);
                                                     } else {
-                                                        updateUserRole(user._id, itemValue);
+                                                        confirmRoleChange(managedUser, itemValue);
                                                     }
                                                 }}
-                                                style={styles.picker}
+                                                style={[styles.picker, isSelf && localStyles.disabledControl]}
                                                 mode="dropdown"
                                             >
                                                 <Picker.Item label="User" value="user" />
@@ -283,24 +420,26 @@ export default function UserManage() {
                                                 <Picker.Item label="Deactivate" value="deactivate" color="red" />
                                             </Picker>
                                         </View>
-                                        {user.isActive === false ? (
+                                        {managedUser.isActive === false ? (
                                             <TouchableOpacity
-                                                onPress={() => reactivateUser(user._id)}
-                                                style={styles.retryBtn}
+                                                onPress={() => confirmReactivate(managedUser)}
+                                                style={[styles.retryBtn, isSelf && localStyles.disabledControl]}
+                                                disabled={isSelf}
                                             >
                                                 <Text style={styles.retryBtnText}>Reactivate</Text>
                                             </TouchableOpacity>
                                         ) : (
                                             <TouchableOpacity
-                                                onPress={() => openDeactivateModal(user)}
-                                                style={styles.deleteBtn}
+                                                onPress={() => openDeactivateModal(managedUser)}
+                                                style={[styles.deleteBtn, isSelf && localStyles.disabledControl]}
+                                                disabled={isSelf}
                                             >
                                                 <Text style={styles.deleteBtnText}>Deactivate</Text>
                                             </TouchableOpacity>
                                         )}
                                     </View>
-                                </View>
-                            ))
+                                </View>;
+                            })
                         )}
                     </View>
                 </ScrollView>
@@ -473,4 +612,29 @@ const mobileHeaderStyles = RNStyleSheet.create({
         fontFamily: Fonts.bold,
         color: Palette.deepObsidian,
     }
+});
+
+const localStyles = RNStyleSheet.create({
+    summaryRow: { flexDirection: 'row', gap: 12, marginBottom: 16 },
+    summaryBadge: { flexDirection: 'row', alignItems: 'baseline', gap: 8, backgroundColor: Palette.white, borderWidth: 1, borderColor: '#eee4d8', borderRadius: 10, paddingHorizontal: 14, paddingVertical: 10 },
+    summaryCount: { fontSize: 18, fontFamily: Fonts.bold, color: Palette.deepObsidian },
+    summaryLabel: { fontSize: 12, fontFamily: Fonts.medium, color: Palette.slate },
+    directoryHeader: { marginBottom: 14 },
+    searchField: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderColor: '#e8e1d8', borderRadius: 9, backgroundColor: '#fff', paddingHorizontal: 12, marginBottom: 12 },
+    searchInput: { flex: 1, minWidth: 0, paddingVertical: 10, fontFamily: Fonts.medium, fontSize: 14, color: Palette.deepObsidian, outlineStyle: 'none' as any },
+    filterToolbar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', marginBottom: 12 },
+    filterPills: { flexDirection: 'row', gap: 7 },
+    filterPill: { borderWidth: 1, borderColor: '#e8e1d8', backgroundColor: '#fff', borderRadius: 18, paddingHorizontal: 12, paddingVertical: 7 },
+    filterPillSelected: { backgroundColor: Palette.warmCopper, borderColor: Palette.warmCopper },
+    filterText: { fontSize: 12, fontFamily: Fonts.semiBold, color: Palette.body },
+    filterTextSelected: { color: '#fff' },
+    deactivatedToggle: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8, backgroundColor: '#f5f1eb' },
+    deactivatedToggleActive: { backgroundColor: '#fff3e8' },
+    deactivatedText: { fontSize: 11, fontFamily: Fonts.semiBold, color: Palette.body },
+    emptyDirectory: { alignItems: 'center', justifyContent: 'center', paddingVertical: 40, paddingHorizontal: 16 },
+    emptyTitle: { marginTop: 10, fontFamily: Fonts.bold, fontSize: 15, color: Palette.deepObsidian, textAlign: 'center' },
+    emptyDescription: { marginTop: 5, fontFamily: Fonts.regular, fontSize: 12, color: Palette.slate, textAlign: 'center' },
+    nameRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+    youBadge: { fontSize: 9, fontFamily: Fonts.bold, color: Palette.warmCopper, backgroundColor: '#fff3e8', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 5 },
+    disabledControl: { opacity: 0.45 },
 });
